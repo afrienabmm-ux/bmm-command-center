@@ -10,7 +10,6 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { generateUniqueCardNumber } from "@/lib/card-number";
 import { normalizePlate } from "@/lib/plate";
-import { namesLikelyMatch } from "@/lib/name-matching";
 import type { Branch } from "@/lib/branch";
 
 export const runtime = "nodejs";
@@ -133,40 +132,21 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ ok: true, duplicate: true, updated: Object.keys(patch), card_number: existing.card_number });
   }
 
-  // A customer can hold more than one card — a repeat buyer's second bike
-  // is a real, legitimate second card under the same phone, not a clash —
-  // so every card on this phone is checked, not just the first found.
+  // One card per bike. The same phone may hold several cards — a repeat
+  // buyer's second bike, or family members sharing one number — as long as
+  // each is for a different plate. A card already on this phone for this
+  // same plate is the same sale (often keyed in by hand on the E-Service Card
+  // page first), so its number is handed back instead of issuing a second.
   const customerPhone = normalizePhone(body.customer_phone?.trim() ?? "");
   if (customerPhone) {
     const { data: phoneMatches } = await supabaseAdmin
       .from("cc_customer_cards")
-      .select("id, card_number, customer_name, plate_no")
+      .select("id, card_number, plate_no")
       .eq("customer_phone", customerPhone);
-    const matches = phoneMatches ?? [];
-    const sameCustomerCard = matches.find((c) => namesLikelyMatch(body.customer_name, c.customer_name));
-    if (sameCustomerCard) {
-      const samePlate = normalizePlate(body.plate_no) === normalizePlate(sameCustomerCard.plate_no ?? "");
-      if (samePlate) {
-        // Same customer, same bike, already carded — most often because
-        // someone entered this exact sale by hand on the E-Service Card
-        // page before the Sales Dashboard's automatic push for it arrived.
-        // Their existing card number is simply handed back, the same as
-        // the external_source_id retry case above.
-        return Response.json({ ok: true, duplicate: true, card_number: sameCustomerCard.card_number });
-      }
-      // Same customer, a different bike — a genuine repeat sale. Falls
-      // through to issue them a second card of their own below.
-    } else if (matches.length > 0) {
-      // This phone already has a card, but under a name that doesn't
-      // match at all — most likely a typo in the phone number, not two
-      // different people who happen to share one. Flagged as a real error
-      // rather than silently issuing a card that could be under the wrong
-      // customer's number, since that needs a human to sort out.
-      return Response.json(
-        { error: `phone ${customerPhone} already has a services card (${matches[0].card_number}) under a different name`, ok: false },
-        { status: 409 }
-      );
-    }
+    const samePlate = (phoneMatches ?? []).find(
+      (c) => normalizePlate(body.plate_no) === normalizePlate(c.plate_no ?? "")
+    );
+    if (samePlate) return Response.json({ ok: true, duplicate: true, card_number: samePlate.card_number });
   }
 
   const cardNumber = await generateUniqueCardNumber(branch);

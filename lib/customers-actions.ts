@@ -7,7 +7,6 @@ import { BRANCHES, type Branch } from "./branch";
 import type { CustomerCard } from "./types";
 import { logActivity } from "./activity-log";
 import { generateUniqueCardNumber } from "./card-number";
-import { namesLikelyMatch } from "./name-matching";
 import { fetchAllRows } from "./fetch-all";
 import { normalizePlate } from "./plate";
 
@@ -109,7 +108,7 @@ export async function addCustomerCardAction(input: {
   // instead of one after another — halves the DB round-trips before the
   // actual insert.
   const [dupError, cardNumber] = await Promise.all([
-    checkCustomerCardDuplicate(customerPhone, customerName),
+    checkCustomerCardDuplicate(customerPhone, input.plateNo),
     generateUniqueCardNumber(input.branch),
   ]);
   if (dupError) return dupError;
@@ -137,21 +136,21 @@ export async function addCustomerCardAction(input: {
   return { cardNumber };
 }
 
-// A repeat customer buying a second bike genuinely has a second card of
-// their own under the same phone — that's allowed. What's still blocked is
-// a phone number already carrying a DIFFERENT person's card, which is
-// almost always a typo, not two strangers sharing a number. excludeId
-// leaves the card being edited out of its own check. Same rule the public
-// /join sign-up and the Sales Dashboard's automatic intake both use.
-async function checkCustomerCardDuplicate(phone: string, customerName: string, excludeId?: string): Promise<{ error: string } | null> {
-  if (!phone) return null;
-  let query = supabaseAdmin.from("cc_customer_cards").select("id, customer_name, card_number").eq("customer_phone", phone);
+// One card per bike. The same phone number may hold several cards (a repeat
+// buyer's second bike, or family members sharing one number) as long as each
+// is for a different plate. What's blocked is a second card for a plate that
+// already has one on this phone. excludeId leaves the card being edited out
+// of its own check. Same rule the Sales Dashboard's automatic intake uses.
+async function checkCustomerCardDuplicate(phone: string, plateNo: string, excludeId?: string): Promise<{ error: string } | null> {
+  const plate = normalizePlate(plateNo);
+  if (!phone || !plate) return null;
+  let query = supabaseAdmin.from("cc_customer_cards").select("id, card_number, plate_no").eq("customer_phone", phone);
   if (excludeId) query = query.neq("id", excludeId);
   const { data, error } = await query;
   if (error) return { error: error.message };
-  const others = (data ?? []).filter((c) => !namesLikelyMatch(customerName, c.customer_name));
-  if (others.length > 0) {
-    return { error: `This phone number is already registered to another services card (${others[0].card_number}, under a different name).` };
+  const same = (data ?? []).find((c) => normalizePlate(c.plate_no ?? "") === plate);
+  if (same) {
+    return { error: `This phone number already has a services card (${same.card_number}) for plate ${plate}.` };
   }
   return null;
 }
@@ -190,7 +189,7 @@ export async function updateCustomerCardAction(
   }
   const customerPhone = input.customerPhone.trim();
 
-  const dupError = await checkCustomerCardDuplicate(customerPhone, customerName, id);
+  const dupError = await checkCustomerCardDuplicate(customerPhone, input.plateNo, id);
   if (dupError) return dupError;
 
   const { error } = await supabaseAdmin
