@@ -767,9 +767,40 @@ export default function WalkInJobForm({
       scrollToField(plateNoRef.current);
       return;
     }
+    // A plate that can't be real ("V", "Y16ZRABS", a job number) is a misread
+    // or a typo — it has to be fixed against the bike before the job saves.
+    const plateCheck = checkPlateNo(plateNo);
+    if (!plateCheck.valid) {
+      showError(`Plate number "${plateNo.trim()}" is not correct: ${plateCheck.problem} Please check it against the bike.`);
+      scrollToField(plateNoRef.current);
+      return;
+    }
     if (mechanicId === "") {
       showError("Please assign a mechanic.");
       scrollToField(mechanicRef.current);
+      return;
+    }
+    // The amount has to be filled in. A real RM0 job (free service, warranty)
+    // still saves, but only after the PIC says so.
+    if (items.length === 0 && revenueAmount.trim() === "") {
+      showError("Please enter the jobsheet amount.");
+      return;
+    }
+    if ((items.length > 0 ? itemsTotal : Number(revenueAmount) || 0) <= 0) {
+      if (!window.confirm("This jobsheet amount is RM 0. Is this a free job (free service or warranty)?\n\nClick OK if it really is RM 0, or Cancel to fix the amount.")) return;
+    }
+    // No customer signature, no save. A new jobsheet must be scanned, and the
+    // scan must find the signature (a computer-printed job card needs none).
+    // The tick box below can't override it: if the customer did sign but the
+    // scan missed it, take a clearer photo and scan again.
+    const scannedNow = scanRawText !== null;
+    if ((!isEdit || scannedNow) && !computerCopy && signatureDetected !== true) {
+      showError(
+        scannedNow
+          ? "No customer signature found on this jobsheet, so it can't be saved. Ask the customer to sign, then scan it again (or take a clearer photo if they already signed)."
+          : "Scan the jobsheet photo first. A jobsheet can only be saved after the scan finds the customer's signature."
+      );
+      scrollToField(signatureRef.current);
       return;
     }
     if (!signatureConfirmed) {
@@ -1141,12 +1172,12 @@ export default function WalkInJobForm({
                   )}
                   {!computerCopy && signatureDetected === false && (
                     <p className="text-xs text-red-700 font-medium flex items-center gap-1.5">
-                      <AlertTriangle size={14} /> No customer sign detected — please ask the customer to sign the jobsheet before saving.
+                      <AlertTriangle size={14} /> No customer sign detected — this jobsheet can&apos;t be saved. Ask the customer to sign, then scan it again.
                     </p>
                   )}
                   {!computerCopy && signatureDetected === null && scanRawText && (
                     <p className="text-xs text-neutral-500">
-                      Couldn&apos;t check the photo for a signature — please confirm it by hand.
+                      Couldn&apos;t check the photo for a signature — take a clearer photo and scan again.
                     </p>
                   )}
                   <label className="flex items-center gap-2 mt-2">
@@ -1253,7 +1284,7 @@ export default function WalkInJobForm({
             {plateNo.trim() && !checkPlateNo(plateNo).valid && (
               <p className="text-xs text-amber-700 mt-1.5 flex items-center gap-1">
                 <AlertTriangle size={12} className="shrink-0" />
-                {checkPlateNo(plateNo).problem} Please check it against the bike. You can still save.
+                {checkPlateNo(plateNo).problem} Please check it against the bike. It can&apos;t be saved until it&apos;s fixed.
               </p>
             )}
           </div>

@@ -548,6 +548,22 @@ async function deductCatalogStockForNewItems(branch: Branch, oldItems: ItemInput
   );
 }
 
+// Walk-in jobsheets are rejected outright when the details can't be right:
+// no customer signature found by the scan (a computer-printed job card needs
+// none), or a plate number that can't be real. Checked here as well as in the
+// form so the rule holds however the save is sent.
+const SIGNED_OK = ["detected", "computer_copy"];
+function walkInDetailsError(input: { plateNo: string; signatureStatus?: string }, isNew: boolean): { error: string } | null {
+  const plate = checkPlateNo(input.plateNo);
+  if (!plate.valid) return { error: `Plate number "${input.plateNo.trim()}" is not correct: ${plate.problem}` };
+  if (isNew || input.signatureStatus !== undefined) {
+    if (!SIGNED_OK.includes(input.signatureStatus ?? "")) {
+      return { error: "No customer signature found on this jobsheet, so it can't be saved. Ask the customer to sign, then scan it again." };
+    }
+  }
+  return null;
+}
+
 export async function addRepairJobAction(input: {
   branch: Branch;
   customerName: string;
@@ -612,6 +628,8 @@ export async function addRepairJobAction(input: {
   // (JBA/JBT/JBP + 6 digits). Stray text after it is dropped.
   let scannedJobNo: string | undefined;
   if (input.jobType === "Walk-in") {
+    const bad = walkInDetailsError(input, true);
+    if (bad) return bad;
     const checked = checkJobsheetNo(input.jobsheetNo, input.branch);
     if ("error" in checked) return checked;
     scannedJobNo = checked.jobNo;
@@ -861,6 +879,10 @@ export async function updateRepairJobAction(
   // Keep the displayed job number in sync if the PIC edits/re-scans the
   // jobsheet's own Job No. field after the job was created. The number is
   // required on edits too, so it can't be cleared after saving.
+  if (input.jobType === "Walk-in") {
+    const bad = walkInDetailsError(input, false);
+    if (bad) return bad;
+  }
   if (input.jobType === "Walk-in" && input.jobsheetNo !== undefined) {
     const checked = checkJobsheetNo(input.jobsheetNo, targetBranch);
     if ("error" in checked) return checked;
