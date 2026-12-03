@@ -76,6 +76,8 @@ export default function GenbluClient({
   // matched ignoring case, since the same person is sometimes typed "Afriena"
   // and sometimes "afriena".
   const [person, setPerson] = useState("");
+  // Registrations where the customer never got the points (Jason, 2026-12-03).
+  const [noPoints, setNoPoints] = useState(false);
   const people = useMemo(() => {
     const byKey = new Map<string, string>();
     for (const r of registrations) {
@@ -106,14 +108,15 @@ export default function GenbluClient({
     const q = query.trim().toLowerCase();
     return registrations.filter((r) => {
       if (person && r.salespersonName.trim().toLowerCase() !== person) return false;
+      if (noPoints && r.points !== 0) return false;
       if (q && !r.customerName.toLowerCase().includes(q) && !looseIncludes(r.customerPlateNo, q)) return false;
       return inGenbluDates(r.createdAt, fromDate, toDate);
     });
-  }, [registrations, query, person, fromDate, toDate]);
+  }, [registrations, query, person, noPoints, fromDate, toDate]);
 
   useEffect(() => {
     setShowAll(false);
-  }, [query, person, fromDate, toDate]);
+  }, [query, person, noPoints, fromDate, toDate]);
 
   const visibleRows = showAll ? visible : visible.slice(0, COLLAPSED_COUNT);
   const hiddenCount = visible.length - visibleRows.length;
@@ -165,6 +168,10 @@ export default function GenbluClient({
           />
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+        <label className="flex items-center gap-1.5 text-sm text-neutral-700 cursor-pointer">
+          <input type="checkbox" checked={noPoints} onChange={(e) => setNoPoints(e.target.checked)} className="accent-red-600" />
+          Points not given
+        </label>
         <div className="relative">
           <select
             value={person}
