@@ -663,11 +663,6 @@ export async function addGenbluRegistrationAction(formData: FormData): Promise<{
   if (!salespersonName || !customerPlateNo) {
     return { error: "Fill in the salesperson name and plate number." };
   }
-  // Jason, 2026-12-03: every registration needs the screenshot, taken after
-  // the customer was given the 100 points.
-  if (!screenshot || screenshot.size === 0) {
-    return { error: "Attach the GenBlu screenshot showing the customer's points." };
-  }
 
   let screenshotPath: string | null = null;
   let screenshotHash: string | null = null;
@@ -690,17 +685,6 @@ export async function addGenbluRegistrationAction(formData: FormData): Promise<{
     screenshotPath = path;
     pointsAccrued = applyPointsReading(null, result?.pointsReading ?? null);
     analysis = result;
-    // No points on the screenshot = the 100 points were never given. Nothing
-    // is saved; the uploaded picture is removed again.
-    if (pointsAccrued === null || pointsAccrued === 0) {
-      await supabaseAdmin.storage.from(BUCKET).remove([path]);
-      return {
-        error:
-          pointsAccrued === 0
-            ? "This customer has 0 points. Give the 100 points in GenBlu first, then take a new screenshot and upload that."
-            : "The points couldn't be read. Upload a clearer screenshot of the GenBlu screen showing the points.",
-      };
-    }
   }
 
   const { error } = await supabaseAdmin.from("cc_genblu_registrations").insert({
