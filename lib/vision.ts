@@ -543,8 +543,8 @@ async function detectSignature(label: PositionedWord, buffer: Buffer, words: Pos
 // every blank box pass.
 export type SignatureBox = { left: number; top: number; width: number; height: number; mask: { left: number; top: number; right: number; bottom: number }; unit: number };
 
-function findSignatureBox(words: PositionedWord[], prefix: string, imageWidth: number, imageHeight: number): SignatureBox | null {
-  const sig = findSignatureLabel(words, prefix);
+function findSignatureBox(words: PositionedWord[], prefix: string, imageWidth: number, imageHeight: number, label?: PositionedWord): SignatureBox | null {
+  const sig = label ?? findSignatureLabel(words, prefix);
   if (!sig) return null;
   const pre = words
     .filter((w) => looksLikeWord(w.text, prefix) && w.x <= sig.x && Math.abs(w.yCenter - sig.yCenter) <= sig.height * 0.8)
@@ -614,6 +614,31 @@ async function signatureInkScore(buffer: Buffer, box: SignatureBox, delta = SIGN
   return ink / (box.unit * box.unit);
 }
 
+// When the customer signs right across the printed "Customer Signature"
+// words, OCR can't read the pair any more (Dec 2026: JBA010143 was signed but
+// blocked). Look for what's left of it in the bottom-right of the page: the
+// word "Customer" alone (the label is placed just right of it), or a lone
+// "Signature" on the right half at roughly the height of "Authorised
+// Signature" on the left.
+function findCustomerLabelLoose(words: PositionedWord[], imageWidth: number, imageHeight: number): PositionedWord | null {
+  const inCorner = (w: PositionedWord) => w.yCenter > imageHeight * 0.6 && w.x > imageWidth * 0.4;
+  const customer = words
+    .filter((w) => inCorner(w) && looksLikeWord(w.text, "customer"))
+    .sort((a, b) => b.yCenter - a.yCenter)[0];
+  if (customer) {
+    const h = Math.max(8, customer.height);
+    const width = customer.width || h * 5;
+    return { text: "Signature", x: customer.x + width + h * 0.3, yCenter: customer.yCenter, height: customer.height, width: width * 1.1 };
+  }
+  const authorised = findSignatureLabel(words, "authorised");
+  const lone = words.filter((w) => {
+    if (!inCorner(w) || w.x < imageWidth * 0.5 || !looksLikeWord(w.text, "signature")) return false;
+    if (!authorised) return true;
+    return Math.abs(w.yCenter - authorised.yCenter) <= authorised.height * 3;
+  });
+  return lone.sort((a, b) => a.yCenter - b.yCenter)[0] ?? null;
+}
+
 // Runs detectSignature for one named prefix ("customer" or "authorised"),
 // handling the "label not found at all" case that only applies once per
 // signature (detectSignature itself just checks pixels near a label it's
@@ -625,18 +650,23 @@ async function detectSignatureFor(
   imageWidth: number,
   imageHeight: number
 ): Promise<SignatureCheck> {
-  const label = findSignatureLabel(words, prefix);
+  let label = findSignatureLabel(words, prefix);
+  let loose = false;
+  if (!label && prefix === "customer") {
+    label = findCustomerLabelLoose(words, imageWidth, imageHeight);
+    loose = label !== null;
+  }
   if (!label) return { result: null, debug: `no '${prefix} signature' label found by OCR` };
   // Customer box: the box-under-the-label check. Falls back to the older
   // above/below check only when the box can't be placed on this layout.
   if (prefix === "customer") {
-    const box = findSignatureBox(words, prefix, imageWidth, imageHeight);
+    const box = findSignatureBox(words, prefix, imageWidth, imageHeight, label);
     if (box) {
       try {
         const score = await signatureInkScore(buffer, box);
         return {
           result: score > SIGNATURE_INK_THRESHOLD,
-          debug: `box ${box.width}x${box.height}@(${box.left},${box.top}) ink=${score.toFixed(2)} threshold=${SIGNATURE_INK_THRESHOLD}`,
+          debug: `${loose ? "loose label; " : ""}box ${box.width}x${box.height}@(${box.left},${box.top}) ink=${score.toFixed(2)} threshold=${SIGNATURE_INK_THRESHOLD}`,
         };
       } catch {
         // crop failed — fall through to the older check

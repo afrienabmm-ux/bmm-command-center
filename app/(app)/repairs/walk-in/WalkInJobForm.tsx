@@ -520,7 +520,7 @@ export default function WalkInJobForm({
       // as a hint, not a substitute for that check.
       setComputerCopy(!!scanned.computerCopy);
       setSignatureConfirmed(!!scanned.computerCopy);
-      if (!scanned.computerCopy && scanned.signatureDetected !== true) {
+      if (!scanned.computerCopy && scanned.signatureDetected === false) {
         showError(
           "No customer signature detected on this jobsheet. Please check that the customer has signed it, or take a clearer photo and scan again."
         );
@@ -789,12 +789,14 @@ export default function WalkInJobForm({
     if ((items.length > 0 ? itemsTotal : Number(revenueAmount) || 0) <= 0) {
       if (!window.confirm("This jobsheet amount is RM 0. Is this a free job (free service or warranty)?\n\nClick OK if it really is RM 0, or Cancel to fix the amount.")) return;
     }
-    // No customer signature, no save. A new jobsheet must be scanned, and the
-    // scan must find the signature (a computer-printed job card needs none).
-    // The tick box below can't override it: if the customer did sign but the
-    // scan missed it, take a clearer photo and scan again.
+    // No customer signature, no save. A new jobsheet must be scanned, and a
+    // scan that finds an empty signature box blocks it (a computer-printed job
+    // card needs none). The tick box below can't override that. When the scan
+    // can't find the box at all (e.g. the customer signed across the printed
+    // label), it saves as "unchecked" and shows on the Errors tab for an admin
+    // to check by eye.
     const scannedNow = scanRawText !== null;
-    if ((!isEdit || scannedNow) && !computerCopy && signatureDetected !== true) {
+    if ((!isEdit || scannedNow) && !computerCopy && (!scannedNow || signatureDetected === false)) {
       showError(
         scannedNow
           ? "No customer signature found on this jobsheet, so it can't be saved. Ask the customer to sign, then scan it again (or take a clearer photo if they already signed)."
@@ -1177,7 +1179,7 @@ export default function WalkInJobForm({
                   )}
                   {!computerCopy && signatureDetected === null && scanRawText && (
                     <p className="text-xs text-neutral-500">
-                      Couldn&apos;t check the photo for a signature — take a clearer photo and scan again.
+                      Couldn&apos;t find the signature box on this photo. It can still be saved, marked &quot;signature not checked&quot; for an admin to check.
                     </p>
                   )}
                   <label className="flex items-center gap-2 mt-2">

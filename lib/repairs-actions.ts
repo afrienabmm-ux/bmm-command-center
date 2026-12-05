@@ -552,7 +552,9 @@ async function deductCatalogStockForNewItems(branch: Branch, oldItems: ItemInput
 // no customer signature found by the scan (a computer-printed job card needs
 // none), or a plate number that can't be real. Checked here as well as in the
 // form so the rule holds however the save is sent.
-const SIGNED_OK = ["detected", "computer_copy"];
+// "unchecked" = the scan couldn't find the signature box (it goes to the
+// Errors tab for an admin to check); only a box found empty is blocked.
+const SIGNED_OK = ["detected", "computer_copy", "unchecked"];
 function walkInDetailsError(input: { plateNo: string; signatureStatus?: string }, isNew: boolean): { error: string } | null {
   const plate = checkPlateNo(input.plateNo);
   if (!plate.valid) return { error: `Plate number "${input.plateNo.trim()}" is not correct: ${plate.problem}` };
