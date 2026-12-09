@@ -1181,11 +1181,25 @@ const MONTHS: Record<string, number> = {
 // until the middle token is checked against real month names. So every
 // candidate match is validated in order and the first one with an actual
 // month name wins, instead of trusting whichever comes first in the text.
+// The weaker backup OCR engines sometimes misread a leading zero as a
+// letter, or add a stray one: "05 Dec 2026" comes back as "O05 Dec 2026"
+// or "O5 Dec 2026". The day token therefore allows O/o/D/Q (read as 0),
+// and a 3-character day keeps only its last two digits.
+function dayFromToken(token: string): number | null {
+  let digits = token.replace(/[OoDQ]/g, "0");
+  if (!/^\d{1,3}$/.test(digits)) return null;
+  if (digits.length === 3) {
+    if (digits[0] !== "0") return null;
+    digits = digits.slice(1);
+  }
+  const day = Number(digits);
+  return day >= 1 && day <= 31 ? day : null;
+}
+
 function findDateMatch(text: string): RegExpMatchArray | null {
-  for (const match of text.matchAll(/\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{2,4})\b/g)) {
+  for (const match of text.matchAll(/\b([\dOoDQ]{1,3})\s*([A-Za-z]{3,9})\s*(\d{2,4})\b/g)) {
     const month = MONTHS[match[2].slice(0, 3).toLowerCase()];
-    const day = Number(match[1]);
-    if (month && day >= 1 && day <= 31) return match;
+    if (month && dayFromToken(match[1]) !== null) return match;
   }
   return null;
 }
@@ -1193,7 +1207,7 @@ function findDateMatch(text: string): RegExpMatchArray | null {
 function extractTransactionDate(text: string): string | null {
   const match = findDateMatch(text);
   if (!match) return null;
-  const day = Number(match[1]);
+  const day = dayFromToken(match[1])!;
   const month = MONTHS[match[2].slice(0, 3).toLowerCase()];
   let year = Number(match[3]);
   if (year < 100) year += 2000;
