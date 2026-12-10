@@ -84,7 +84,7 @@ export function buildGenbluReview(regs: ReviewReg[], txns: ReviewTxn[]): GenbluR
       { key: "serviceNew", label: "Service – newly registered", cells: parts[2] },
       { key: "serviceExisting", label: "Service – existing member", cells: parts[3] },
       { key: "total", label: "Total", cells: total },
-      { key: "coupon", label: "First-service coupon used", cells: coupon.cells() },
+      { key: "coupon", label: "Service coupon used (ticked by staff)", cells: coupon.cells() },
     ],
   };
 }

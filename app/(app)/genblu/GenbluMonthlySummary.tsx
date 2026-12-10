@@ -54,7 +54,7 @@ export default function GenbluMonthlySummary({ summary }: { summary: { review: G
       </div>
       <p className="mt-2 text-xs text-neutral-500 max-w-3xl">
         New bike = salesman sign-ups (100 pts each); existing member = already had GenBlu points. Service newly registered = signed up on
-        the spot by admin. First-service coupon is already inside the service rows.
+        the spot by admin. Service coupon = uploads where staff ticked "Redeemed via Service Coupon"; already inside the service rows.
       </p>
     </div>
   );
