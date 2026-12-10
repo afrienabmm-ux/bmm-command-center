@@ -1,48 +1,61 @@
-import type { GenbluMonthlySummaryRow } from "@/lib/genblu-actions";
+import type { GenbluReview, ReviewColumn } from "@/lib/genblu-review";
 
-// Mirrors the admin's own spreadsheet "Finding" table exactly — how many
-// points transactions were logged this month, and how many total points,
-// split by branch. Built entirely from cc_genblu_transactions (the
-// Point Allocation phone upload), never typed in by hand.
-export default function GenbluMonthlySummary({
-  summary,
-}: {
-  summary: { rows: GenbluMonthlySummaryRow[]; total: GenbluMonthlySummaryRow; newBike?: { counts: number; points: number } };
-}) {
+// Monthly GenBlu Review for Jason's monthly review (owner's request, Dec
+// 2026): new bike / service customers split into newly registered and
+// existing members, per branch, plus first-service coupon use. Each cell is
+// customers · points. Built from the month's sign-ups and Point Allocation
+// uploads, never typed in by hand — see lib/genblu-review.ts for the rules.
+const COLUMNS: { key: ReviewColumn; label: string }[] = [
+  { key: "kapar", label: "HQ" },
+  { key: "puncak_alam", label: "PA" },
+  { key: "setia_alam", label: "ST" },
+  { key: "total", label: "Total" },
+];
+
+export default function GenbluMonthlySummary({ summary }: { summary: { review: GenbluReview } }) {
   return (
     <div>
-      <p className="text-sm font-medium text-neutral-800 mb-3">Monthly Point Allocation Summary</p>
-      <div className="bg-white border border-neutral-200 rounded-xl overflow-x-auto max-w-md">
+      <p className="text-sm font-medium text-neutral-800 mb-1">Monthly GenBlu Review</p>
+      <p className="text-xs text-neutral-500 mb-3">Each box: customers · points</p>
+      <div className="bg-white border border-neutral-200 rounded-xl overflow-x-auto max-w-3xl">
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-neutral-50 text-left text-xs font-medium text-neutral-500 uppercase tracking-wide">
-              <th className="px-4 py-2.5">Branch</th>
-              <th className="px-4 py-2.5 text-center">Counts</th>
-              <th className="px-4 py-2.5 text-center">Points</th>
+              <th className="px-4 py-2.5"></th>
+              {COLUMNS.map((c) => (
+                <th key={c.key} className="px-4 py-2.5 text-center">
+                  {c.label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {summary.rows.map((r) => (
-              <tr key={r.branch} className="border-t border-neutral-100">
-                <td className="px-4 py-2.5 text-neutral-700">{r.label}</td>
-                <td className="px-4 py-2.5 text-center text-neutral-700">{r.counts}</td>
-                <td className="px-4 py-2.5 text-center text-neutral-700">{r.points.toLocaleString()}</td>
-              </tr>
-            ))}
-            <tr className="border-t border-neutral-200 bg-neutral-50 font-semibold text-neutral-900">
-              <td className="px-4 py-2.5">Total</td>
-              <td className="px-4 py-2.5 text-center">{summary.total.counts}</td>
-              <td className="px-4 py-2.5 text-center">{summary.total.points.toLocaleString()}</td>
-            </tr>
+            {summary.review.rows.map((r) => {
+              const isTotal = r.key === "total";
+              const isCoupon = r.key === "coupon";
+              return (
+                <tr
+                  key={r.key}
+                  className={`border-t ${isTotal ? "border-neutral-200 bg-neutral-50 font-semibold text-neutral-900" : "border-neutral-100 text-neutral-700"} ${
+                    isCoupon ? "border-t-2 border-neutral-200" : ""
+                  }`}
+                >
+                  <td className="px-4 py-2.5 whitespace-nowrap">{r.label}</td>
+                  {COLUMNS.map((c) => (
+                    <td key={c.key} className={`px-4 py-2.5 text-center whitespace-nowrap ${c.key === "total" ? "font-semibold" : ""}`}>
+                      {r.cells[c.key].customers} · {r.cells[c.key].points.toLocaleString()}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      {summary.newBike && summary.newBike.counts > 0 && (
-        <p className="mt-2 text-xs text-neutral-500 max-w-md">
-          Not counted above: {summary.newBike.counts} new-bike award{summary.newBike.counts === 1 ? "" : "s"} of exactly 100 points
-          ({summary.newBike.points.toLocaleString()} pts) — these are from salesmen.
-        </p>
-      )}
+      <p className="mt-2 text-xs text-neutral-500 max-w-3xl">
+        New bike = salesman sign-ups (100 pts each); existing member = already had GenBlu points. Service newly registered = signed up on
+        the spot by admin. First-service coupon is already inside the service rows.
+      </p>
     </div>
   );
 }

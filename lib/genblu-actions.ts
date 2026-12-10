@@ -12,6 +12,7 @@ import { logActivity } from "./activity-log";
 import { normalizeName, namesLikelyMatch, expandNameConnectors } from "./name-matching";
 import { fetchAllRows } from "./fetch-all";
 import { isNewBikeAward } from "./genblu-rules";
+import { buildGenbluReview, type GenbluReview } from "./genblu-review";
 
 const BUCKET = "genblu-screenshots";
 
@@ -1541,19 +1542,39 @@ export type GenbluMonthlySummaryRow = { branch: Branch | "unknown"; label: strin
 export async function getGenbluMonthlySummary(
   year: number,
   month: number
-): Promise<{ rows: GenbluMonthlySummaryRow[]; total: GenbluMonthlySummaryRow; newBike: { counts: number; points: number } }> {
+): Promise<{
+  rows: GenbluMonthlySummaryRow[];
+  total: GenbluMonthlySummaryRow;
+  newBike: { counts: number; points: number };
+  review: GenbluReview;
+}> {
   await requireApproved();
   const prefix = `${year}-${String(month).padStart(2, "0")}`;
-  const { data, error } = await fetchAllRows((a, b) =>
-    supabaseAdmin
-      .from("cc_genblu_transactions")
-      .select("branch, points, transaction_date")
-      .gte("transaction_date", `${prefix}-01`)
-      .lt("transaction_date", month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`)
-      .order("id")
-      .range(a, b),
-  );
+  const nextPrefix = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  const [{ data, error }, { data: regData, error: regError }] = await Promise.all([
+    fetchAllRows((a, b) =>
+      supabaseAdmin
+        .from("cc_genblu_transactions")
+        .select("branch, points, transaction_date, customer_name, service_coupon")
+        .gte("transaction_date", `${prefix}-01`)
+        .lt("transaction_date", `${nextPrefix}-01`)
+        .order("id")
+        .range(a, b),
+    ),
+    // Sign-ups made this month, Malaysia time — for the Monthly GenBlu Review.
+    fetchAllRows((a, b) =>
+      supabaseAdmin
+        .from("cc_genblu_registrations")
+        .select("branch, customer_name, points_accrued, external_source_id")
+        .eq("source", "new_customer")
+        .gte("created_at", `${prefix}-01T00:00:00+08:00`)
+        .lt("created_at", `${nextPrefix}-01T00:00:00+08:00`)
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
   if (error) throw new Error(error.message);
+  if (regError) throw new Error(regError.message);
 
   const byBranch = new Map<Branch, { counts: number; points: number }>();
   for (const b of BRANCHES) byBranch.set(b.value, { counts: 0, points: 0 });
@@ -1580,5 +1601,16 @@ export async function getGenbluMonthlySummary(
     counts: byBranch.get(b.value)!.counts,
     points: byBranch.get(b.value)!.points,
   }));
-  return { rows, total: { branch: "unknown", label: "Total", counts: total.counts, points: total.points }, newBike };
+  const review = buildGenbluReview(
+    (regData ?? []).map((r) => ({
+      branch: r.branch,
+      customerName: r.customer_name,
+      pointsAccrued: r.points_accrued,
+      fromSalesman: !!r.external_source_id,
+    })),
+    (data ?? [])
+      .filter((t) => !isNewBikeAward(t.points, t.transaction_date))
+      .map((t) => ({ branch: t.branch, customerName: t.customer_name, points: Number(t.points), serviceCoupon: !!t.service_coupon })),
+  );
+  return { rows, total: { branch: "unknown", label: "Total", counts: total.counts, points: total.points }, newBike, review };
 }
