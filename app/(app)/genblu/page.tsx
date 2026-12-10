@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 export default async function GenbluPage({
   searchParams,
 }: {
-  searchParams: Promise<{ year?: string; month?: string }>;
+  searchParams: Promise<{ year?: string; month?: string; highlight?: string }>;
 }) {
   await requirePage("genblu");
   const { user, branch } = await requirePageContext();
@@ -157,11 +157,12 @@ export default async function GenbluPage({
                 <MonthPicker year={year} month={month} basePath="/genblu" />
               </div>
               <GenbluMonthlySummary summary={monthlySummary} />
-              <GenbluTransactionsList transactions={pointAllocations} showBranch={showAllBranches} />
+              <GenbluTransactionsList transactions={pointAllocations} showBranch={showAllBranches} highlightId={params.highlight} />
               {newBikeAwards.length > 0 && (
                 <GenbluTransactionsList
                   transactions={newBikeAwards}
                   showBranch={showAllBranches}
+                  highlightId={params.highlight}
                   title="New-bike awards (100 pts, salesman)"
                   exportFile="bmm-genblu-new-bike-awards.csv"
                 />

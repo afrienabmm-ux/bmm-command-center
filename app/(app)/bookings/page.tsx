@@ -11,7 +11,8 @@ import StaffAlerts from "@/components/StaffAlerts";
 
 export const dynamic = "force-dynamic";
 
-export default async function BookingsPage() {
+export default async function BookingsPage({ searchParams }: { searchParams: Promise<{ highlight?: string }> }) {
+  const { highlight } = await searchParams;
   const user = await requirePage("bookings");
   const selection = await getActiveBranchSelection(user);
 
@@ -51,6 +52,7 @@ export default async function BookingsPage() {
           activeBranch={selection}
           today={todayInMalaysia()}
           nowMinutes={nowMinutes}
+          highlightId={highlight}
         />
       </div>
     </div>

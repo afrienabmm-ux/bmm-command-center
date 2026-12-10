@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { Download, Trash2, Check, X as XIcon } from "lucide-react";
 import { deleteGenbluTransactionAction, getScreenshotUrls } from "@/lib/genblu-actions";
 import { branchLabel } from "@/lib/branch";
@@ -23,11 +23,14 @@ export default function GenbluTransactionsList({
   showBranch,
   title = "Point Allocation Transactions",
   exportFile = "bmm-genblu-point-allocation.csv",
+  highlightId,
 }: {
   transactions: TransactionWithUrl[];
   showBranch: boolean;
   title?: string;
   exportFile?: string;
+  // Opened from a BMM Monitor alert — scroll to this row and mark it in yellow.
+  highlightId?: string;
 }) {
   // Latest day first; within a day, earliest time first (owner's request).
   const transactions = [...unsorted].sort((a, b) => {
@@ -46,6 +49,11 @@ export default function GenbluTransactionsList({
   const [deleting, setDeleting] = useState<GenbluTransaction | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const highlightRef = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (!highlightId || !highlightRef.current) return;
+    highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightId]);
 
   function handleExport() {
     const rows = transactions.map((t, i) => [
@@ -132,7 +140,10 @@ export default function GenbluTransactionsList({
                       : undefined
                   }
                   title={t.screenshotPath ? "Double-click to view the uploaded screenshot" : undefined}
-                  className={`border-t border-neutral-100 ${t.screenshotPath ? "cursor-pointer hover:bg-neutral-50" : ""}`}
+                  ref={t.id === highlightId ? highlightRef : undefined}
+                  className={`border-t border-neutral-100 transition-colors ${t.screenshotPath ? "cursor-pointer hover:bg-neutral-50" : ""} ${
+                    t.id === highlightId ? "bg-amber-100 outline outline-2 outline-amber-400" : ""
+                  }`}
                 >
                   <td className="px-4 py-2.5 text-neutral-500">{i + 1}</td>
                   <td className="px-4 py-2.5 text-neutral-700">{t.transactionDate ? formatDate(t.transactionDate) : "—"}</td>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { CalendarCheck, Check, CheckCircle2, Circle, Phone, RotateCcw, UserX, Clock, History } from "lucide-react";
 import {
   setBookingStatusAction,
@@ -54,12 +54,15 @@ export default function BookingsClient({
   activeBranch,
   today,
   nowMinutes,
+  highlightId,
 }: {
   bookings: BookingItem[];
   settings: DaySettings;
   activeBranch: BranchSelection;
   today: string;
   nowMinutes: number;
+  // Opened from a BMM Monitor alert — scroll to this booking and mark it in yellow.
+  highlightId?: string;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +118,7 @@ export default function BookingsClient({
                           lateText={b.slotTime ? timeText(slotMinutes(b.slotTime) + 15) : s.lateText}
                           pending={pending}
                           run={run}
+                          highlight={b.id === highlightId}
                         />
                       ))}
                     </ul>
@@ -149,7 +153,7 @@ export default function BookingsClient({
                 </summary>
                 <ul className="divide-y divide-neutral-100 border-t border-neutral-100">
                   {list.map((b) => (
-                    <TodayRow key={b.id} b={b} late={false} lateText="" pending={pending} run={run} showBranch={branches.length > 1} />
+                    <TodayRow key={b.id} b={b} late={false} lateText="" pending={pending} run={run} showBranch={branches.length > 1} highlight={b.id === highlightId} />
                   ))}
                 </ul>
               </details>
@@ -207,6 +211,7 @@ function TodayRow({
   pending,
   run,
   showBranch = false,
+  highlight = false,
 }: {
   b: BookingItem;
   late: boolean;
@@ -214,9 +219,20 @@ function TodayRow({
   pending: boolean;
   run: Run;
   showBranch?: boolean;
+  highlight?: boolean;
 }) {
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!highlight) return;
+    rowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlight]);
   return (
-    <li className="px-4 py-3 flex flex-col xl:flex-row xl:items-center gap-2 xl:gap-4">
+    <li
+      ref={rowRef}
+      className={`px-4 py-3 flex flex-col xl:flex-row xl:items-center gap-2 xl:gap-4 transition-colors ${
+        highlight ? "bg-amber-100 outline outline-2 outline-amber-400" : ""
+      }`}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-1 min-w-0 flex-1">
       <span className="shrink-0 rounded-lg bg-neutral-900 text-white px-2 py-1 text-sm font-bold w-20 text-center">
         {b.slotTime ? timeText(slotMinutes(b.slotTime)) : b.session.toUpperCase()}
