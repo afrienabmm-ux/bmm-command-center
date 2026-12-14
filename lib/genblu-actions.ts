@@ -181,6 +181,18 @@ async function findDuplicateAward(
   return hit ? { customerName: hit.customer_name, when: hit.created_at } : null;
 }
 
+function duplicateScreenshotMessage(d: { customerName: string; when: string }): string {
+  return `This screenshot was already uploaded for ${d.customerName} on ${malaysiaDay(d.when)}. Duplicates are not allowed — the points are already counted.`;
+}
+
+function duplicateAwardMessage(d: { customerName: string; when: string }, points: number): string {
+  return `${d.customerName} already has these ${points} points uploaded (same date and time on the GenBlu app) on ${malaysiaDay(d.when)}. Duplicates are not allowed — the points are already counted.`;
+}
+
+function malaysiaDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short" });
+}
+
 // Looser than findDuplicateAward: same name + same points on ANY date. A
 // repeat customer can genuinely earn the same points twice, so this only
 // ever warns — staff confirm and it goes through.
@@ -785,7 +797,7 @@ export async function updateGenbluRegistrationAction(
     // isn't caught by matching the exact bytes) would otherwise add these
     // points to the running total again. See findDuplicateAward.
     const reading = analysis?.pointsReading ?? null;
-    if (reading && !reading.isBalance && !input.confirmDuplicate) {
+    if (reading && !reading.isBalance) {
       const dup = await findDuplicateAward(
         branch,
         analysis?.screenshotCustomerName ?? customerName,
@@ -795,7 +807,7 @@ export async function updateGenbluRegistrationAction(
       );
       if (dup) {
         return {
-          warning: `${dup.customerName} already has ${reading.value} points logged for this exact date and time — this looks like the same award uploaded again. Upload anyway?`,
+          error: duplicateAwardMessage(dup, reading.value),
         };
       }
     }
@@ -933,14 +945,10 @@ export async function ensureGenbluRegistrationAction(input: {
   if (screenshot && screenshot.size > 0) {
     const buffer = Buffer.from(await screenshot.arrayBuffer());
     const hash = hashScreenshotBuffer(buffer);
-    if (!input.confirmDuplicate) {
-      const duplicate = await findDuplicateScreenshot(input.branch, hash);
-      if (duplicate) {
-        return {
-          warning: `This looks like the same screenshot already uploaded for ${duplicate.customerName} — are you sure you want to upload it again?`,
-        };
-      }
-    }
+    // Same screenshot = same award. Blocked outright (Dec 2026): staff kept
+    // pressing "upload anyway" and the points got counted 2-3 times.
+    const duplicate = await findDuplicateScreenshot(input.branch, hash);
+    if (duplicate) return { error: duplicateScreenshotMessage(duplicate) };
 
     const stored = await screenshotForStorage(buffer, screenshot, input.branch);
     const path = stored.path;
@@ -1047,14 +1055,10 @@ export async function attachGenbluScreenshotAction(input: {
 
   const buffer = Buffer.from(await input.screenshot.arrayBuffer());
   const hash = hashScreenshotBuffer(buffer);
-  if (!input.confirmDuplicate) {
-    const duplicate = await findDuplicateScreenshot(input.branch, hash);
-    if (duplicate) {
-      return {
-        warning: `This looks like the same screenshot already uploaded for ${duplicate.customerName} — are you sure you want to upload it again?`,
-      };
-    }
-  }
+  // Same screenshot = same award. Blocked outright (Dec 2026): staff kept
+  // pressing "upload anyway" and the points got counted 2-3 times.
+  const duplicate = await findDuplicateScreenshot(input.branch, hash);
+  if (duplicate) return { error: duplicateScreenshotMessage(duplicate) };
 
   const stored = await screenshotForStorage(buffer, input.screenshot, input.branch);
   const path = stored.path;
@@ -1078,7 +1082,7 @@ export async function attachGenbluScreenshotAction(input: {
   // from the gallery — a different file, so the exact-hash check above
   // doesn't catch it) would otherwise add these points to the running
   // total again — see findDuplicateAward.
-  if (pointsReading && !pointsReading.isBalance && !input.confirmDuplicate) {
+  if (pointsReading && !pointsReading.isBalance) {
     const dup = await findDuplicateAward(
       input.branch,
       analysis?.screenshotCustomerName ?? customerName,
@@ -1088,7 +1092,7 @@ export async function attachGenbluScreenshotAction(input: {
     );
     if (dup) {
       return {
-        warning: `${dup.customerName} already has ${pointsReading.value} points logged for this exact date and time — this looks like the same award uploaded again. Upload anyway?`,
+        error: duplicateAwardMessage(dup, pointsReading.value),
       };
     }
   }
@@ -1378,14 +1382,10 @@ export async function addGenbluTransactionAction(input: {
 
   const buffer = Buffer.from(await input.screenshot.arrayBuffer());
   const hash = hashScreenshotBuffer(buffer);
-  if (!input.confirmDuplicate) {
-    const duplicate = await findDuplicateScreenshot(input.branch, hash);
-    if (duplicate) {
-      return {
-        warning: `This looks like the same screenshot already uploaded for ${duplicate.customerName} — are you sure you want to upload it again?`,
-      };
-    }
-  }
+  // Same screenshot = same award. Blocked outright (Dec 2026): staff kept
+  // pressing "upload anyway" and the points got counted 2-3 times.
+  const duplicate = await findDuplicateScreenshot(input.branch, hash);
+  if (duplicate) return { error: duplicateScreenshotMessage(duplicate) };
   const base64 = buffer.toString("base64");
   let text = "";
   try {
@@ -1427,11 +1427,11 @@ export async function addGenbluTransactionAction(input: {
   // Same real award logged a second time (a re-photograph or a re-select
   // from the gallery — a different file, so the exact-hash check above
   // doesn't catch it) — see findDuplicateAward.
+  // Same award (name + points + the date/time the GenBlu app printed) is
+  // blocked outright, no "upload anyway" — see the hash check above.
+  const dup = await findDuplicateAward(input.branch, customerName, points, transactionDate, transactionTime);
+  if (dup) return { error: duplicateAwardMessage(dup, points) };
   if (!input.confirmDuplicate) {
-    const dup = await findDuplicateAward(input.branch, customerName, points, transactionDate, transactionTime);
-    if (dup) {
-      return { warning: `${dup.customerName} already has ${points} points logged for this exact date and time — this looks like the same award uploaded again. Upload anyway?` };
-    }
     const repeat = await findSameNameSamePoints(input.branch, customerName, points);
     if (repeat) {
       const times = repeat.count === 1 ? "once" : `${repeat.count} times`;
