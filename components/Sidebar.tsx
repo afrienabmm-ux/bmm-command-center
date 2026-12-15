@@ -22,6 +22,7 @@ import {
   Eye,
   EyeOff,
   FileBarChart,
+  FileText,
   Gauge,
   X,
 } from "lucide-react";
@@ -38,6 +39,7 @@ type NavLink = { href: string; label: string; icon: typeof LayoutDashboard; page
 const mainLinks: NavLink[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard, page: "dashboard", color: "text-red-500" },
   { href: "/repairs/walk-in", label: "Jobsheet", icon: ClipboardList, page: "walk-in", color: "text-red-600" },
+  { href: "/quotation", label: "Quotation", icon: FileText, page: "quotation", color: "text-orange-500" },
   { href: "/sales-performance", label: "Sales Performance", icon: TrendingUp, page: "sales-performance", color: "text-sky-500" },
   { href: "/genblu", label: "GenBlu Tracker", icon: Smartphone, page: "genblu", color: "text-pink-500" },
   // Claims hidden from the menu (not used, Nov 2026). The page and its data are kept.

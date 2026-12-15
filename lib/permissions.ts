@@ -3,6 +3,7 @@ import type { Role } from "./current-user";
 export const PAGE_DEFS = [
   { key: "dashboard", label: "Dashboard", href: "/" },
   { key: "walk-in", label: "Jobsheet", href: "/repairs/walk-in" },
+  { key: "quotation", label: "Quotation", href: "/quotation" },
   { key: "sales-performance", label: "Sales Performance", href: "/sales-performance" },
   { key: "genblu", label: "GenBlu Tracker", href: "/genblu" },
   { key: "warranty-claims", label: "Claims", href: "/warranty-claims" },
@@ -32,7 +33,7 @@ export const ALL_PAGE_KEYS: PageKey[] = PAGE_DEFS.map((p) => p.key);
 export function resolveAllowedPages(role: Role | null): PageKey[] {
   if (!role) return [];
   if (role === "Mechanic") return ["walk-in"];
-  if (role === "Front Desk") return ["customers", "walk-in", "genblu", "reports", "bookings"];
+  if (role === "Front Desk") return ["customers", "walk-in", "quotation", "genblu", "reports", "bookings"];
   if (role === "Sales Advisor") return ["genblu"];
   return ALL_PAGE_KEYS;
 }
