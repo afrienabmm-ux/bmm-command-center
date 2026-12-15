@@ -58,7 +58,7 @@ export default function QuotationClient({
 
   function edit(q: Quotation) {
     setEditingId(q.id);
-    setEditingNo(q.quotationNo);
+    setEditingNo(q.plateNo || "quotation");
     setModel(q.model);
     setPlateNo(q.plateNo);
     setCustomerName(q.customerName);
@@ -101,13 +101,13 @@ export default function QuotationClient({
         return;
       }
       if (printTab) printTab.location.href = `/quotation/${res.id}/print`;
-      setMessage(`Saved ${res.quotationNo}.`);
+      setMessage("Saved.");
       resetForm();
     });
   }
 
   function remove(q: Quotation) {
-    if (!window.confirm(`Delete quotation ${q.quotationNo} (${q.plateNo || "no plate"})? This can't be undone.`)) return;
+    if (!window.confirm(`Delete the quotation for ${q.plateNo || "no plate"}? This can't be undone.`)) return;
     startTransition(async () => {
       const res = await deleteQuotationAction(q.id);
       if ("error" in res) setError(res.error);
@@ -118,7 +118,7 @@ export default function QuotationClient({
   const shown = quotations.filter((q) => {
     const s = search.trim().toUpperCase().replace(/\s+/g, "");
     if (!s) return true;
-    return [q.plateNo, q.quotationNo, q.customerName, q.model].some((v) => (v || "").toUpperCase().replace(/\s+/g, "").includes(s));
+    return [q.plateNo, q.customerName, q.model].some((v) => (v || "").toUpperCase().replace(/\s+/g, "").includes(s));
   });
 
   const input = "w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400";
@@ -263,7 +263,7 @@ export default function QuotationClient({
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               className="border border-neutral-300 rounded-lg pl-9 pr-3 py-2 text-sm w-64"
-              placeholder="Search plate, number, name"
+              placeholder="Search plate, name, model"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -273,7 +273,6 @@ export default function QuotationClient({
           <table className="w-full text-sm min-w-[640px]">
             <thead className="text-xs text-neutral-500 uppercase border-b border-neutral-200">
               <tr>
-                <th className="px-3 py-2 text-left">No</th>
                 <th className="px-3 py-2 text-left">Date</th>
                 <th className="px-3 py-2 text-left">Plate</th>
                 <th className="px-3 py-2 text-left">Model</th>
@@ -285,14 +284,13 @@ export default function QuotationClient({
             <tbody>
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-neutral-400">
+                  <td colSpan={6} className="px-3 py-6 text-center text-neutral-400">
                     No quotations yet.
                   </td>
                 </tr>
               )}
               {shown.map((q) => (
                 <tr key={q.id} className="border-b border-neutral-100 last:border-0">
-                  <td className="px-3 py-2 font-medium">{q.quotationNo}</td>
                   <td className="px-3 py-2 text-neutral-600">
                     {new Date(q.createdAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kuala_Lumpur" })}
                   </td>

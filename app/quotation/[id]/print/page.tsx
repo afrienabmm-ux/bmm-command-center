@@ -21,7 +21,7 @@ export default async function PrintQuotationPage({ params }: { params: Promise<{
 
   return (
     <div className="min-h-screen bg-neutral-100 print:bg-white">
-      <title>{`${q.quotationNo} ${q.plateNo}`.trim()}</title>
+      <title>{`Quotation ${q.plateNo}`.trim()}</title>
       <style>{`@page { size: A4; margin: 14mm; }`}</style>
       <div className="print:hidden sticky top-0 z-10 bg-white border-b border-neutral-200 px-6 py-3 flex items-center justify-between gap-3">
         <p className="text-sm text-neutral-600">To send as PDF: press Print, then choose “Save as PDF”.</p>
@@ -44,9 +44,6 @@ export default async function PrintQuotationPage({ params }: { params: Promise<{
         <div className="flex items-end justify-between mt-6 mb-3">
           <h1 className="text-base font-bold underline">COST FOR REPAIRS</h1>
           <div className="text-xs text-right space-y-0.5">
-            <p>
-              <span className="font-semibold">Quotation No :</span> {q.quotationNo}
-            </p>
             <p>
               <span className="font-semibold">Date :</span> {date}
             </p>
