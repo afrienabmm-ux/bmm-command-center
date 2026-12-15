@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Plus, Trash2, Printer, Pencil, Search, FilePlus2 } from "lucide-react";
 import type { Branch } from "@/lib/branch";
 import { saveQuotationAction, deleteQuotationAction, type Quotation } from "@/lib/quotation-actions";
@@ -37,19 +37,11 @@ export default function QuotationClient({
   const [search, setSearch] = useState("");
   const [pending, startTransition] = useTransition();
 
-  const priceByLabel = useMemo(() => new Map(suggestions.map((s) => [s.label, s.price])), [suggestions]);
   const lineTotal = (l: Line) => (Number(l.unitPrice) || 0) * (Number(l.quantity) || 0);
   const total = lines.reduce((s, l) => s + lineTotal(l), 0);
 
   function setLine(i: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  }
-
-  function onDescription(i: number, value: string) {
-    const price = priceByLabel.get(value.toUpperCase());
-    // Picking a catalog suggestion fills its price — only when the price
-    // box is still empty, so a price staff already typed isn't overwritten.
-    setLine(i, price !== undefined && !lines[i].unitPrice ? { description: value, unitPrice: String(price) } : { description: value });
   }
 
   function resetForm() {
@@ -168,11 +160,6 @@ export default function QuotationClient({
           </label>
         </div>
 
-        <datalist id="quotation-suggestions">
-          {suggestions.map((s, i) => (
-            <option key={i} value={s.label} />
-          ))}
-        </datalist>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[640px]">
@@ -191,12 +178,12 @@ export default function QuotationClient({
                 <tr key={i} className="border-b border-neutral-100">
                   <td className="px-2 py-1.5 text-center text-neutral-500">{i + 1}</td>
                   <td className="px-2 py-1.5">
-                    <input
+                    <ItemSearch
                       className={input}
-                      list="quotation-suggestions"
                       value={l.description}
-                      onChange={(e) => onDescription(i, e.target.value)}
-                      placeholder="Type a part, oil or labour"
+                      suggestions={suggestions}
+                      onType={(v) => setLine(i, { description: v })}
+                      onPick={(sg) => setLine(i, { description: sg.label, unitPrice: String(sg.price) })}
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -332,6 +319,116 @@ export default function QuotationClient({
           </table>
         </div>
       </section>
+    </div>
+  );
+}
+
+// Search box for an item's description: every word typed must appear in the
+// catalog name (any order), so "oil filter" finds "[Y15/Y16] OIL FILTER 5YP".
+// Picking a match fills the description and its price; anything not in the
+// catalog can still just be typed.
+function ItemSearch({
+  value,
+  suggestions,
+  onType,
+  onPick,
+  className,
+}: {
+  value: string;
+  suggestions: Suggestion[];
+  onType: (v: string) => void;
+  onPick: (s: Suggestion) => void;
+  className: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+
+  const words = value.toUpperCase().split(/\s+/).filter(Boolean);
+  const matches =
+    words.length === 0 ? [] : suggestions.filter((sg) => words.every((w) => sg.label.includes(w))).slice(0, 12);
+
+  // The item table scrolls sideways on phones, which would cut off a normal
+  // dropdown, so the list is placed on screen right under the box instead.
+  function place() {
+    const r = boxRef.current?.getBoundingClientRect();
+    if (r) setPos({ left: r.left, top: r.bottom + 4, width: Math.max(r.width, 320) });
+  }
+
+  // Keep the list under the box while the page scrolls.
+  useEffect(() => {
+    if (!open) return;
+    const follow = () => place();
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [open]);
+
+  function pick(sg: Suggestion) {
+    onPick(sg);
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative">
+      <div className="relative" ref={boxRef}>
+        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />
+        <input
+          className={`${className} pl-8`}
+          value={value}
+          placeholder="Search or type a part, oil or labour"
+          onChange={(e) => {
+            onType(e.target.value);
+            place();
+            setOpen(true);
+            setActive(0);
+          }}
+          onFocus={() => {
+            place();
+            setOpen(true);
+          }}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            if (!open || matches.length === 0) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((a) => Math.min(a + 1, matches.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(a - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              pick(matches[active]);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+        />
+      </div>
+      {open && pos && matches.length > 0 && (
+        <ul
+          style={{ position: "fixed", left: pos.left, top: pos.top, width: pos.width }}
+          className="z-50 max-h-72 overflow-auto bg-white border border-neutral-200 rounded-lg shadow-lg text-sm"
+        >
+          {matches.map((sg, k) => (
+            <li key={`${sg.label}-${k}`}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(sg)}
+                className={`w-full flex justify-between gap-3 px-3 py-2 text-left ${k === active ? "bg-indigo-50" : "hover:bg-neutral-50"}`}
+              >
+                <span>{sg.label}</span>
+                <span className="text-neutral-500 tabular-nums shrink-0">RM {sg.price.toFixed(2)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
