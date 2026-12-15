@@ -10,6 +10,7 @@ import { extractTextFromImage, extractTextAndWordsFromImage, compressScreenshotF
 import { extractGenbluEventWithAi } from "./ai-genblu-extract";
 import { logActivity } from "./activity-log";
 import { normalizeName, namesLikelyMatch, expandNameConnectors } from "./name-matching";
+import { isSameAward } from "./genblu-same-award";
 import { fetchAllRows } from "./fetch-all";
 import { isNewBikeAward } from "./genblu-rules";
 import { buildGenbluReview, type GenbluReview } from "./genblu-review";
@@ -138,10 +139,12 @@ async function screenshotForStorage(buffer: Buffer, original: File, folder: stri
 // a registration/Tracker upload OR a Point Allocation transaction, and the
 // duplicate might land in either one, so both need checking regardless of
 // which action is currently saving.
-async function findDuplicateScreenshot(branch: Branch, hash: string): Promise<{ customerName: string; when: string } | null> {
+// Every branch is checked (Dec 2026): the same award was uploaded at Puncak
+// Alam and again at Kapar. The branch argument is kept for the callers.
+async function findDuplicateScreenshot(_branch: Branch, hash: string): Promise<{ customerName: string; when: string } | null> {
   const [{ data: regs }, { data: txns }] = await Promise.all([
-    supabaseAdmin.from("cc_genblu_registrations").select("customer_name, created_at").eq("branch", branch).eq("screenshot_hash", hash).limit(1),
-    supabaseAdmin.from("cc_genblu_transactions").select("customer_name, created_at").eq("branch", branch).eq("screenshot_hash", hash).limit(1),
+    supabaseAdmin.from("cc_genblu_registrations").select("customer_name, created_at").eq("screenshot_hash", hash).limit(1),
+    supabaseAdmin.from("cc_genblu_transactions").select("customer_name, created_at").eq("screenshot_hash", hash).limit(1),
   ]);
   const hit = regs?.[0] ?? txns?.[0];
   return hit ? { customerName: hit.customer_name, when: hit.created_at } : null;
@@ -162,22 +165,25 @@ async function findDuplicateScreenshot(branch: Branch, hash: string): Promise<{ 
 // which is where every points-award screenshot ends up regardless of
 // which tab it was uploaded from (Tracker or Point Allocation) — see
 // logTrackerAwardAsTransaction and addGenbluTransactionAction.
+//
+// Every branch is checked, and the GenBlu membership number decides when the
+// screenshot shows one (Dec 2026) — see isSameAward.
 async function findDuplicateAward(
-  branch: Branch,
+  _branch: Branch,
   customerName: string,
   points: number,
   transactionDate: string | null | undefined,
-  transactionTime: string | null | undefined
+  transactionTime: string | null | undefined,
+  membershipNumber?: string | null
 ): Promise<{ customerName: string; when: string } | null> {
   if (!transactionDate || !transactionTime) return null; // nothing to compare "same time" against
   const { data } = await supabaseAdmin
     .from("cc_genblu_transactions")
-    .select("customer_name, transaction_date, transaction_time, created_at")
-    .eq("branch", branch)
+    .select("customer_name, membership_number, transaction_date, transaction_time, created_at")
     .eq("points", points)
     .eq("transaction_date", transactionDate)
     .eq("transaction_time", transactionTime);
-  const hit = (data ?? []).find((t) => namesLikelyMatch(t.customer_name, customerName));
+  const hit = (data ?? []).find((t) => isSameAward(t, { customerName, membershipNumber }));
   return hit ? { customerName: hit.customer_name, when: hit.created_at } : null;
 }
 
@@ -684,6 +690,9 @@ export async function addGenbluRegistrationAction(formData: FormData): Promise<{
   if (screenshot && screenshot.size > 0) {
     const buffer = Buffer.from(await screenshot.arrayBuffer());
     screenshotHash = hashScreenshotBuffer(buffer);
+    // Same screenshot = same award, blocked like every other GenBlu upload.
+    const duplicate = await findDuplicateScreenshot(branch, screenshotHash);
+    if (duplicate) return { error: duplicateScreenshotMessage(duplicate) };
     const stored = await screenshotForStorage(buffer, screenshot, branch);
     const path = stored.path;
     // OCR and the storage upload don't depend on each other — run them
@@ -695,6 +704,19 @@ export async function addGenbluRegistrationAction(formData: FormData): Promise<{
       supabaseAdmin.storage.from(BUCKET).upload(path, stored.body, { contentType: stored.contentType }),
     ]);
     if (uploadResult.error) return { error: `Couldn't upload the screenshot: ${uploadResult.error.message}` };
+    // Same award on a different screenshot (re-photographed or re-cropped).
+    const reading = result?.pointsReading ?? null;
+    if (reading && !reading.isBalance) {
+      const dup = await findDuplicateAward(
+        branch,
+        result?.screenshotCustomerName ?? customerName,
+        reading.value,
+        result?.transactionDate,
+        result?.transactionTime,
+        result?.membershipNumber
+      );
+      if (dup) return { error: duplicateAwardMessage(dup, reading.value) };
+    }
     screenshotPath = path;
     pointsAccrued = applyPointsReading(null, result?.pointsReading ?? null);
     analysis = result;
@@ -803,7 +825,8 @@ export async function updateGenbluRegistrationAction(
         analysis?.screenshotCustomerName ?? customerName,
         reading.value,
         analysis?.transactionDate,
-        analysis?.transactionTime
+        analysis?.transactionTime,
+        analysis?.membershipNumber
       );
       if (dup) {
         return {
@@ -973,6 +996,20 @@ export async function ensureGenbluRegistrationAction(input: {
         message: `The name on the GenBlu screenshot doesn't match "${customerName}" — add a quick note explaining why (e.g. "wife's GenBlu") to continue.`,
       };
     }
+    // Same award on a different screenshot (re-photographed or re-cropped) —
+    // on 12 Dec 2026 one got through here twice.
+    const reading = result?.pointsReading ?? null;
+    if (reading && !reading.isBalance) {
+      const dup = await findDuplicateAward(
+        input.branch,
+        result?.screenshotCustomerName ?? customerName,
+        reading.value,
+        result?.transactionDate,
+        result?.transactionTime,
+        result?.membershipNumber
+      );
+      if (dup) return { error: duplicateAwardMessage(dup, reading.value) };
+    }
     pointsAccrued = applyPointsReading(null, result?.pointsReading ?? null);
     analysis = result;
     screenshotPath = path;
@@ -1088,7 +1125,8 @@ export async function attachGenbluScreenshotAction(input: {
       analysis?.screenshotCustomerName ?? customerName,
       pointsReading.value,
       analysis?.transactionDate,
-      analysis?.transactionTime
+      analysis?.transactionTime,
+      analysis?.membershipNumber
     );
     if (dup) {
       return {
@@ -1429,7 +1467,7 @@ export async function addGenbluTransactionAction(input: {
   // doesn't catch it) — see findDuplicateAward.
   // Same award (name + points + the date/time the GenBlu app printed) is
   // blocked outright, no "upload anyway" — see the hash check above.
-  const dup = await findDuplicateAward(input.branch, customerName, points, transactionDate, transactionTime);
+  const dup = await findDuplicateAward(input.branch, customerName, points, transactionDate, transactionTime, membershipNumber);
   if (dup) return { error: duplicateAwardMessage(dup, points) };
   if (!input.confirmDuplicate) {
     const repeat = await findSameNameSamePoints(input.branch, customerName, points);
