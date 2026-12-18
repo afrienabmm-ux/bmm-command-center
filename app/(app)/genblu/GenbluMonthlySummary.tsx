@@ -3,7 +3,7 @@ import type { GenbluReview, ReviewColumn } from "@/lib/genblu-review";
 // Monthly GenBlu Review for Jason's monthly review (owner's request, Dec
 // 2026): new bike / service customers split into newly registered and
 // existing members, per branch, plus first-service coupon use. Each cell is
-// customers · points. Built from the month's sign-ups and Point Allocation
+// uploads · points. Built from the month's sign-ups and Point Allocation
 // uploads, never typed in by hand — see lib/genblu-review.ts for the rules.
 const COLUMNS: { key: ReviewColumn; label: string }[] = [
   { key: "kapar", label: "HQ" },
@@ -16,7 +16,7 @@ export default function GenbluMonthlySummary({ summary }: { summary: { review: G
   return (
     <div>
       <p className="text-sm font-medium text-neutral-800 mb-1">Monthly GenBlu Review</p>
-      <p className="text-xs text-neutral-500 mb-3">Each box: customers · points</p>
+      <p className="text-xs text-neutral-500 mb-3">Each box: uploads · points (new bike: sign-ups · points)</p>
       <div className="bg-white border border-neutral-200 rounded-xl overflow-x-auto max-w-3xl">
         <table className="w-full text-sm">
           <thead>
